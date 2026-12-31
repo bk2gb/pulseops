@@ -17,6 +17,8 @@ class Checker {
     private final JdbcClient db;
     private final TransactionTemplate tx;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(Checker.class);
 
     Checker(JdbcClient db, TransactionTemplate tx) { this.db = db; this.tx = tx; }
 
@@ -68,6 +70,8 @@ class Checker {
             .params(id, error == null, status, latency, error).update();
         db.sql("UPDATE monitor SET fails=?, oks=?, last_checked_at=NOW(3) WHERE id=?")
             .params(r.fails(), r.oks(), id).update();
+        log.info("Check monitor={} status={} latency={}ms result={}",
+                id, status, latency, error == null ? "OK" : error);
 
         if (r.action() == IncidentRules.Action.OPEN) {
             var usual = db.sql("""
@@ -77,9 +81,11 @@ class Checker {
             var cause = error + ", latency " + latency + " ms"
                 + (usual < 0 ? " (no healthy baseline)" : " (healthy average " + usual + " ms)");
             db.sql("INSERT INTO incident(monitor_id, cause) VALUES(?,?)").params(id, cause).update();
+            log.warn("Incident opened monitor={} cause={}", id, cause);
         } else if (r.action() == IncidentRules.Action.CLOSE) {
             db.sql("UPDATE incident SET closed_at=NOW(3) WHERE monitor_id=? AND closed_at IS NULL")
                 .param(id).update();
+            log.info("Incident closed monitor={}", id);
         }
     }
 }
