@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PulseOps</title>
+<style>
+:root{color-scheme:light dark;font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+body{max-width:52rem;margin:auto;padding:1rem}
+form{display:flex;flex-wrap:wrap;gap:.5rem}input{padding:.4rem;font:inherit}
+section{border-top:1px solid #8886;padding:.8rem 0}
+.ticks{display:flex;gap:2px;height:32px;align-items:end}
+.ticks i{width:8px;background:#16877a}.ticks i.bad{background:#d23f57}
+</style>
+<h1>PulseOps</h1>
+<form id="f"><input name="name" placeholder="Name" required><input name="url" type="url" placeholder="https://…" required>
+<label>Every <input name="intervalSeconds" type="number" value="30" min="10"> s</label>
+<label>Timeout <input name="timeoutMs" type="number" value="3000" min="100" max="30000"> ms</label>
+<label>Expect <input name="expectedStatus" type="number" value="200"></label><button>Add monitor</button></form>
+<p id="msg" role="status"></p><h2>Monitors</h2><div id="mon"></div><h2>Incidents</h2><div id="inc"></div>
+<script>
+const $=id=>document.getElementById(id);
+const el=(tag,text,parent)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
+async function load(){
+ try{
+  const [ms,is]=await Promise.all(['monitors','incidents'].map(p=>fetch('/api/'+p).then(r=>{if(!r.ok)throw 0;return r.json()})));
+  $('mon').replaceChildren();$('inc').replaceChildren();
+  if(!ms.length)el('p','Add a monitor to start collecting checks.',$('mon'));
+  for(const m of ms){
+   const s=el('section','',$('mon'));el('h3',m.name,s);
+   el('p',m.url+(m.uptime==null?', waiting for first check':`, ${Number(m.uptime).toFixed(2)}% uptime, p95 ${m.p95} ms (24 h)`),s);
+   const t=el('div','',s);t.className='ticks';
+   const max=Math.max(1,...m.recent.map(c=>c.latency_ms));
+   for(const c of [...m.recent].reverse()){const i=el('i','',t);i.style.height=Math.max(10,c.latency_ms/max*100)+'%';
+    if(c.error)i.className='bad';i.title=`${c.error||'OK'}, ${c.latency_ms} ms`}
+   el('button','Delete monitor',s).onclick=async()=>{if(confirm('Delete '+m.name+' and its history?')){await fetch('/api/monitors/'+m.id,{method:'DELETE'});load()}};
+  }
+  if(!is.length)el('p','No incidents recorded.',$('inc'));
+  for(const i of is)el('p',`${i.name}: ${i.cause}. Opened ${i.opened}, ${i.closed?'closed '+i.closed:'still open'}.`,$('inc'));
+ }catch(e){$('msg').textContent='Cannot load data. Check that the server and MySQL are running.'}
+}
+$('f').onsubmit=async e=>{e.preventDefault();
+ const r=await fetch('/api/monitors',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(e.target)))});
+ $('msg').textContent=r.ok?'Monitor added.':'Not added. Check the URL and number ranges.';if(r.ok){e.target.reset();load()}};
+load();setInterval(load,5000);
+</script></html>
